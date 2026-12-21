@@ -6,13 +6,17 @@
 //   BRAND_FOOTER           Footer text, for example "Acme Esports | contact@acme.gg"
 //   BRAND_DESCRIPTION      Description for search engines and link previews
 //   BRAND_FINISHED_MESSAGE Shown to everyone when a veto is complete
+//   BRAND_GITHUB_URL       GitHub link in the footer; set to "none" to hide it
+//   BRAND_WEBSITE_URL      Link to the organisation's website in the footer (off by default)
 
 const DEFAULTS = {
     name: '',
     logoUrl: '/brand/logo.svg',
     footer: 'CS2 Map Veto',
     description: 'Real-time map veto for Counter-Strike 2 matches.',
-    finishedMessage: 'VETO COMPLETED'
+    finishedMessage: 'VETO COMPLETED',
+    githubUrl: 'https://github.com/rpkaul/cs2-veto-system',
+    websiteUrl: ''
 };
 
 const MAX_LENGTH = 300;
@@ -33,6 +37,20 @@ const url = (value, fallback) => {
     }
 };
 
+// Footer GitHub link: the project repo by default, any http(s) URL, or hidden with "none"
+const githubUrl = (value) => {
+    const v = text(value, '');
+    if (/^(none|off|false|hide)$/i.test(v)) return '';
+    const result = url(v, DEFAULTS.githubUrl);
+    return result.startsWith('/') ? DEFAULTS.githubUrl : result;
+};
+
+// Footer website link: only full http(s) URLs; anything else leaves it hidden
+const websiteUrl = (value) => {
+    const result = url(value, '');
+    return result.startsWith('/') ? '' : result;
+};
+
 export function getBrand(env = {}) {
     const name = text(env.BRAND_NAME, DEFAULTS.name);
     return {
@@ -41,7 +59,9 @@ export function getBrand(env = {}) {
         logoUrl: url(env.BRAND_LOGO_URL, DEFAULTS.logoUrl),
         footer: text(env.BRAND_FOOTER, name || DEFAULTS.footer),
         description: text(env.BRAND_DESCRIPTION, DEFAULTS.description),
-        finishedMessage: text(env.BRAND_FINISHED_MESSAGE, DEFAULTS.finishedMessage)
+        finishedMessage: text(env.BRAND_FINISHED_MESSAGE, DEFAULTS.finishedMessage),
+        githubUrl: githubUrl(env.BRAND_GITHUB_URL),
+        websiteUrl: websiteUrl(env.BRAND_WEBSITE_URL)
     };
 }
 

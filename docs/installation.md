@@ -66,15 +66,19 @@ Cloudflare creates the DNS record and the HTTPS certificate. The site is usually
 
 By default the site uses a neutral name and logo. To show your own, add these variables under **Workers & Pages → your Worker → Settings → Variables and Secrets**, using the type **Text**:
 
-| Name                     | Example                                                  |
-| :----------------------- | :------------------------------------------------------- |
-| `BRAND_NAME`             | `Acme Esports`                                           |
-| `BRAND_LOGO_URL`         | `https://acme.gg/logo.png` or `/brand/acme.png`          |
-| `BRAND_FOOTER`           | `Acme Esports \| contact@acme.gg`                        |
-| `BRAND_DESCRIPTION`      | `Map veto for Acme Esports tournaments`                  |
-| `BRAND_FINISHED_MESSAGE` | `VETO COMPLETED, CHECK YOUR DISCORD ROOM FOR THE SERVER` |
+| Name                     | Example                                                   |
+| :----------------------- | :-------------------------------------------------------- |
+| `BRAND_NAME`             | `Acme Esports`                                            |
+| `BRAND_LOGO_URL`         | `https://acme.gg/logo.png` or `/brand/acme.png`           |
+| `BRAND_FOOTER`           | `Acme Esports \| contact@acme.gg`                         |
+| `BRAND_DESCRIPTION`      | `Map veto for Acme Esports tournaments`                   |
+| `BRAND_FINISHED_MESSAGE` | `VETO COMPLETED, CHECK YOUR DISCORD ROOM FOR THE SERVER`  |
+| `BRAND_GITHUB_URL`       | `https://github.com/acme/veto` or `none` to hide the link |
+| `BRAND_WEBSITE_URL`      | `https://acme.gg`                                         |
 
 Click **Deploy** after saving. The new branding shows on the next page load. Redeploys keep these values.
+
+The footer can link to your website and ends with a GitHub link to this project. Set `BRAND_WEBSITE_URL` to add the website link. Point `BRAND_GITHUB_URL` at your own copy of the code, or set it to `none` to remove the GitHub link.
 
 The logo is used in the app and as the browser tab icon. It can be:
 

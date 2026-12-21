@@ -55,6 +55,8 @@ Settings are Worker variables. Set them in the Cloudflare dashboard under **Work
 | `BRAND_FOOTER`           | Text   | `BRAND_NAME` or `CS2 Map Veto` | Footer text, for example `Acme Esports \| contact@acme.gg`.                |
 | `BRAND_DESCRIPTION`      | Text   | Generic description            | Text for search engines and link previews.                                 |
 | `BRAND_FINISHED_MESSAGE` | Text   | `VETO COMPLETED`               | Shown when a veto is complete, for example where to find the server IP.    |
+| `BRAND_GITHUB_URL`       | Text   | This project on GitHub         | GitHub link in the footer. Set to `none` to hide it.                       |
+| `BRAND_WEBSITE_URL`      | Text   | None                           | Link to your website in the footer, for example `https://acme.gg`.         |
 
 See [Branding](docs/installation.md#branding) for an example.
 

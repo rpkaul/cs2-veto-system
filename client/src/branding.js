@@ -8,7 +8,9 @@ const DEFAULTS = {
     logoUrl: '/brand/logo.svg',
     footer: 'CS2 Map Veto',
     description: 'Real-time map veto for Counter-Strike 2 matches.',
-    finishedMessage: 'VETO COMPLETED'
+    finishedMessage: 'VETO COMPLETED',
+    githubUrl: 'https://github.com/rpkaul/cs2-veto-system',
+    websiteUrl: ''
 };
 
 const injected = (typeof window !== 'undefined' && window.__BRAND__) || {};
