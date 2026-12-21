@@ -29,3 +29,7 @@ yarn-error.log*
 
 # Legacy data
 match_history.json
+
+# Cloudflare / Wrangler
+.wrangler/
+.dev.vars

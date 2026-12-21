@@ -1,40 +1,69 @@
 # CS2 Map Veto
 
-Real-time Counter-Strike 2 map veto system with Bo1/Bo3/Bo5, coin flip, side selection, and Discord webhook support.
+Real-time Counter-Strike 2 map veto system with Bo1/Bo3/Bo5, FACEIT and Wingman formats, custom sequences, coin flip, side selection, turn timers, and Discord webhook support.
 
-## Setup
+Runs entirely on **Cloudflare Workers** (free plan): a Worker serves the React app, and a Durable Object handles live veto rooms over WebSockets and stores everything in its built-in SQLite database.
 
-### 1. Server
+## One-click deploy
 
-```bash
-cd server
-npm install
-cp .env.example .env   # edit .env with your secrets
-node server.js          # runs on port 3001
-```
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rpkaul/cs2-veto-system)
 
-### 2. Client
+1. Click the button and sign in to Cloudflare (a free account works).
+2. Keep the defaults and click **Create and deploy**. Cloudflare copies this repo to your GitHub, builds the app, and creates the Durable Object for you.
+3. Open your new `*.workers.dev` URL. That's it, there is nothing to configure.
 
-```bash
-cd client
-npm install
-npm start               # runs on port 3000
-```
-
-### Environment Variables (`server/.env`)
-
-```env
-PORT=3001
-JWT_SECRET=your_jwt_secret
-```
+Future pushes to your copy of the repo are deployed automatically.
 
 ## Default Admin Login
 
-- URL: `http://localhost:3000/admin`
+- URL: `https://<your-app>.workers.dev/admin`
 - Username: `admin`
 - Password: `admin123`
-- You'll be prompted to change password on first login
+- You'll be prompted to change the password on first login. **Do this right away.**
+
+## Optional settings
+
+| Setting | Where | What it does |
+| --- | --- | --- |
+| `JWT_SECRET` | Worker → Settings → Variables and Secrets (type: Secret) | Secret used to sign admin logins. If unset, a random one is generated and stored automatically. |
+| Custom domain | Worker → Settings → Domains & Routes | Serve the app on your own domain. |
+| Discord webhook | Admin panel | Posts the veto summary to Discord when a match finishes. |
+
+## Local development
+
+Requires Node.js 18+.
+
+```bash
+npm install          # installs Wrangler
+npm run build        # builds the React client into client/build
+npm run dev          # runs the Worker + Durable Object locally at http://localhost:8787
+```
+
+For live-reloading the UI while editing, keep `npm run dev` running and in a second terminal run `npm run dev:client` (React dev server on http://localhost:3000, talks to the Worker on :8787).
+
+> **Windows:** if `npm run dev` fails with `SQLITE_CANTOPEN`, the project folder path is too long for Windows. Move the project to a shorter path or run `npx wrangler dev --persist-to C:/tmp/veto-state`.
+
+### Manual deploy from your machine
+
+```bash
+npx wrangler login
+npm run build
+npm run deploy
+```
+
+## Project layout
+
+```
+client/          React app (served as static assets)
+  src/realtime.js  WebSocket client (auto-reconnect, keep-alive)
+worker/
+  index.js       Worker entry: routes /api/* and /ws to the Durable Object, everything else to the app
+  hub.js         VetoHub Durable Object: rooms, veto logic, REST API, users, timers (alarms)
+  crypto.js      JWT (HS256) and PBKDF2 password hashing via Web Crypto
+  discord.js     Discord webhook notifications
+wrangler.jsonc   Cloudflare configuration
+```
 
 ## Tech Stack
 
-React 19 · Express 5 · Socket.IO 4 · SQLite3 · JWT Auth
+React 19 · Cloudflare Workers · Durable Objects (SQLite, WebSocket Hibernation, Alarms)

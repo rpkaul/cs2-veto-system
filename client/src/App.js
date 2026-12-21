@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import io from 'socket.io-client';
+import { createSocket } from './realtime';
 
 // --- CONFIGURATION ---
-const SOCKET_URL = window.location.hostname === "localhost"
-    ? "http://localhost:3001"
-    : window.location.origin;
+// In development the React dev server runs on :3000 and `wrangler dev` on :8787.
+// In production the Worker serves both the app and the API from the same origin.
+const SOCKET_URL = process.env.REACT_APP_API_URL
+    || (window.location.port === "3000" ? `http://${window.location.hostname}:8787` : window.location.origin);
 
 const LOGO_URL = "https://i.ibb.co/0yLfyyQt/LOT-LOGO-03.jpg";
-const socket = io(SOCKET_URL);
+const socket = createSocket(SOCKET_URL);
 
 // --- MAP PREFIX DETECTION ---
 // Helper function to get the full map name with appropriate prefix
@@ -787,7 +788,7 @@ export default function App() {
 
     const isAdminRoute = window.location.pathname === '/admin';
     // JWT Auth State
-    const [authToken, setAuthToken] = useState(localStorage.getItem('authToken') || '');
+    const [, setAuthToken] = useState(localStorage.getItem('authToken') || '');
     const [currentUser, setCurrentUser] = useState(null);
     const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
     const [adminLoginError, setAdminLoginError] = useState('');
@@ -808,7 +809,6 @@ export default function App() {
     const [newUserPassword, setNewUserPassword] = useState('');
     const [newUserRole, setNewUserRole] = useState('admin');
     const [newUserPermissions, setNewUserPermissions] = useState([]);
-    const [editingUser, setEditingUser] = useState(null);
     const [userError, setUserError] = useState('');
     const [allPermissions, setAllPermissions] = useState([]);
 
@@ -858,13 +858,6 @@ export default function App() {
             ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         };
     }, []);
-
-    // Helper: check if user has permission
-    const hasPermission = useCallback((permission) => {
-        if (!currentUser) return false;
-        if (currentUser.role === 'super_admin') return true;
-        return currentUser.permissions && currentUser.permissions.includes(permission);
-    }, [currentUser]);
 
     const fetchAdminHistory = useCallback((token) => {
         setAdminLoginLoading(true);
@@ -1052,11 +1045,24 @@ export default function App() {
     const handleLogoUpload = (e, team) => {
         const file = e.target.files[0];
         if (file) {
-            if (file.size > 2000000) return alert("File too large. Max 2MB.");
+            if (file.size > 5000000) return alert("File too large. Max 5MB.");
             const reader = new FileReader();
             reader.onloadend = () => {
-                if (team === 'A') setTeamALogo(reader.result);
-                else setTeamBLogo(reader.result);
+                // Downscale to max 256px so the logo fits comfortably in realtime messages and storage
+                const img = new Image();
+                img.onload = () => {
+                    const scale = Math.min(1, 256 / Math.max(img.width, img.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    let dataUrl = canvas.toDataURL('image/webp', 0.9);
+                    if (!dataUrl.startsWith('data:image/webp')) dataUrl = canvas.toDataURL('image/png');
+                    if (team === 'A') setTeamALogo(dataUrl);
+                    else setTeamBLogo(dataUrl);
+                };
+                img.onerror = () => alert("Could not read that image.");
+                img.src = reader.result;
             };
             reader.readAsDataURL(file);
         }

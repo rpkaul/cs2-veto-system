@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cs2-veto-system",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-09-01",
+  // React build served as static assets; unknown paths fall back to index.html (SPA)
+  "assets": {
+    "directory": "./client/build",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws"]
+  },
+  // One global Durable Object holds all rooms, users and settings in its built-in SQLite
+  "durable_objects": {
+    "bindings": [{ "name": "VETO_HUB", "class_name": "VetoHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VetoHub"] }],
+  "observability": { "enabled": true }
+}
