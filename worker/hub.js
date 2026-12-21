@@ -8,6 +8,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { ALL_PERMISSIONS, DEFAULT_MAPS, WINGMAN_MAPS, SEQUENCES, VALID_TEAMS, VALID_ACTIONS, VALID_SIDES } from './constants.js';
 import { randomHex, randomBit, randomPassword, signJwt, verifyJwt, hashPassword, verifyPassword } from './crypto.js';
 import { isValidDiscordWebhook, sendMatchComplete, testWebhook } from './discord.js';
+import { getBrand } from './brand.js';
 
 const MAX_MESSAGE_CHARS = 900_000;   // Workers WebSocket messages are capped at 1 MiB
 const MAX_LOGO_CHARS = 400_000;      // logos are resized client-side; keep rows well under SQLite's 2 MB limit
@@ -582,7 +583,7 @@ export class VetoHub extends DurableObject {
             const denied = await requirePerm('manage_webhook'); if (denied) return denied;
             if (!body.webhookUrl) return json({ error: 'Webhook URL required' }, 400);
             try {
-                await testWebhook(body.webhookUrl);
+                await testWebhook(body.webhookUrl, this.brandName());
                 return json({ success: true, message: 'Webhook test successful' });
             } catch (e) {
                 return json({ error: e.message || 'Webhook test failed' }, 500);
@@ -594,9 +595,14 @@ export class VetoHub extends DurableObject {
 
     // ==================== VETO LOGIC ====================
 
+    // Footer text for Discord messages
+    brandName() {
+        return getBrand(this.env).name || 'CS2 Map Veto';
+    }
+
     async notifyMatchComplete(room) {
         const targets = [this.getSetting('admin_webhook'), room.tempWebhookUrl].filter(Boolean);
-        await Promise.all(targets.map(url => sendMatchComplete(url, room).catch(e => console.error('[WEBHOOK]', e.message))));
+        await Promise.all(targets.map(url => sendMatchComplete(url, room, this.brandName()).catch(e => console.error('[WEBHOOK]', e.message))));
     }
 
     checkMatchEnd(room) {

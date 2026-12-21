@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createSocket } from './realtime';
-import lotLogo from './assets/lot-logo.webp';
+import BRAND from './branding';
 
 // --- CONFIGURATION ---
 // In development the React dev server runs on :3000 and `wrangler dev` on :8787.
@@ -8,7 +8,7 @@ import lotLogo from './assets/lot-logo.webp';
 const SOCKET_URL = process.env.REACT_APP_API_URL
     || (window.location.port === "3000" ? `http://${window.location.hostname}:8787` : window.location.origin);
 
-const LOGO_URL = lotLogo; // bundled Legends of Tomorrow logo
+const LOGO_URL = BRAND.logoUrl;
 const socket = createSocket(SOCKET_URL);
 
 // --- MAP PREFIX DETECTION ---
@@ -913,7 +913,7 @@ export default function App() {
         const handleResize = () => setIsMobile(window.innerWidth < 768);
         window.addEventListener('resize', handleResize);
         const link = document.createElement('link'); link.href = 'https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&display=swap'; link.rel = 'stylesheet'; document.head.appendChild(link);
-        document.title = "LOTGaming | CS2 Veto";
+        document.title = BRAND.title;
 
         fetch(`${SOCKET_URL}/api/maps`)
             .then(r => {
@@ -1203,7 +1203,7 @@ export default function App() {
     const removeSequenceStep = (idx) => { const s = [...customSequence]; s.splice(idx, 1); setCustomSequence(s); };
 
     const getInstruction = () => {
-        if (!gameState || gameState.finished) return "VETO COMPLETED, CHECK DISCORD MATCHROOM FOR THE SERVER IP";
+        if (!gameState || gameState.finished) return BRAND.finishedMessage;
         if (!gameState.sequence || !gameState.sequence[gameState.step]) return "VETO COMPLETED";
         const currentStep = gameState.sequence[gameState.step];
         const teamName = currentStep.t === 'A' ? gameState.teamA : gameState.teamB;
@@ -1532,7 +1532,7 @@ export default function App() {
                     </div>
 
                     {/* Footer */}
-                    <div style={{ position: 'absolute', bottom: '20px', color: 'rgba(255,255,255,0.08)', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500' }}>LOTGaming System | kancha@lotgaming.xyz</div>
+                    <div style={{ position: 'absolute', bottom: '20px', color: 'rgba(255,255,255,0.08)', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500' }}>{BRAND.footer}</div>
                 </div>
             );
         }
@@ -1993,7 +1993,7 @@ export default function App() {
                                                     <button
                                                         onClick={() => handleResetUserPassword(user.id)}
                                                         style={{ padding: '4px 10px', background: 'transparent', border: '1px solid rgba(0, 212, 255, 0.2)', color: '#00d4ff', borderRadius: '6px', cursor: 'pointer', fontFamily: "'Rajdhani', sans-serif", fontSize: '0.7rem', letterSpacing: '1px' }}
-                                                        title="Reset password to 'password123'"
+                                                        title="Reset password"
                                                     >
                                                         RESET PW
                                                     </button>
@@ -2091,7 +2091,7 @@ export default function App() {
                 {showNotification && <div style={styles.notification}><CheckIcon /> COPIED TO CLIPBOARD</div>}
 
                 {/* Footer */}
-                <div style={{ padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500', textAlign: 'center', borderTop: '1px solid rgba(255,255,255,0.02)' }}>LOTGaming System | kancha@lotgaming.xyz</div>
+                <div style={{ padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500', textAlign: 'center', borderTop: '1px solid rgba(255,255,255,0.02)' }}>{BRAND.footer}</div>
             </div>
         );
     }
@@ -2190,7 +2190,7 @@ export default function App() {
                             )}
                         </div>
 
-                        <div style={{ padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500', borderTop: '1px solid rgba(255,255,255,0.02)' }}>LOTGaming System | kancha@lotgaming.xyz</div>
+                        <div style={{ padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500', borderTop: '1px solid rgba(255,255,255,0.02)' }}>{BRAND.footer}</div>
                     </div>
                 </div>
             </div>
@@ -2475,7 +2475,7 @@ export default function App() {
                         </div>
 
                         {/* Footer */}
-                        <div style={{ padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500', borderTop: '1px solid rgba(255,255,255,0.02)' }}>LOTGaming System | kancha@lotgaming.xyz</div>
+                        <div style={{ padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', fontWeight: '500', borderTop: '1px solid rgba(255,255,255,0.02)' }}>{BRAND.footer}</div>
                     </div>
                 </div>
 
@@ -2693,7 +2693,7 @@ export default function App() {
                 </div>
             </div>
 
-            <div style={{ marginTop: 'auto', padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', textAlign: 'center', fontWeight: '500', borderTop: '1px solid rgba(255,255,255,0.02)' }}>LOTGaming System | kancha@lotgaming.xyz</div>
+            <div style={{ marginTop: 'auto', padding: '20px 32px', color: '#444', fontSize: '0.65rem', letterSpacing: '2px', textAlign: 'center', fontWeight: '500', borderTop: '1px solid rgba(255,255,255,0.02)' }}>{BRAND.footer}</div>
         </div>
     );
 }

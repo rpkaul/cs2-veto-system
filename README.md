@@ -1,75 +1,104 @@
 # CS2 Map Veto
 
-Real-time Counter-Strike 2 map veto system with Bo1/Bo3/Bo5, FACEIT and Wingman formats, custom sequences, coin flip, side selection, turn timers, and Discord webhook support.
+Map veto for Counter-Strike 2 matches. Create a match, send each team its link, and both teams ban, pick and choose sides in real time while spectators watch.
 
-Runs entirely on **Cloudflare Workers** (free plan): a Worker serves the React app, and a Durable Object handles live veto rooms over WebSockets and stores everything in its built-in SQLite database.
-
-## One-click deploy
+It runs on Cloudflare Workers. A free Cloudflare account is enough, and there is no server or database to manage.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rpkaul/cs2-veto-system)
 
-1. Click the button and sign in to Cloudflare (a free account works).
-2. Enter an **ADMIN_PASSWORD** (at least 8 characters) when asked, then click **Create and deploy**. Cloudflare copies this repo to your GitHub, builds the app, and creates the Durable Object for you.
-3. Open your new `*.workers.dev` URL.
+![A Bo3 veto in progress](docs/veto-room.jpg)
 
-Future pushes to your copy of the repo are deployed automatically.
+## Table of Contents
 
-## Admin Login
+<details><summary>Click to expand</summary>
 
-- URL: `https://<your-app>.workers.dev/admin`
-- Username: `admin`
-- Password: the `ADMIN_PASSWORD` you entered during deploy.
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Usage](#usage)
+- [Development](#development)
+- [How it works](#how-it-works)
+- [License](#license)
 
-There is no built-in default password. If you left `ADMIN_PASSWORD` empty (or under 8 characters), a random 16-character password is generated the first time the app starts and printed **once** in the Worker logs (Cloudflare dashboard → your Worker → **Logs**, look for `[SETUP]`). You'll be asked to change it on first login.
+</details>
 
-`ADMIN_PASSWORD` is only used to create the first admin account. Changing it later does nothing; change the password from the admin panel instead. All passwords must be at least 8 characters.
+## Features
 
-## Optional settings
+- **Formats:** VRS Bo1, Bo3 and Bo5, FACEIT Bo1, Bo3 and Bo5, Wingman Bo1 and Bo3, and custom sequences with your own map list.
+- **Separate links** for the admin, each team and spectators. Only the team whose turn it is can act.
+- **Coin flip** to decide who starts, and **side selection** after each pick.
+- **Turn timer.** When it runs out, a random map is banned or picked so the veto keeps moving.
+- **Admin panel** with match history, reset and undo, map pool editing, and admin accounts with per-user permissions.
+- **Discord webhook** that posts the veto summary when a match finishes.
+- **Custom branding:** your organisation's name, logo and footer, set from the Cloudflare dashboard.
 
-| Setting | Where | What it does |
-| --- | --- | --- |
-| `ADMIN_PASSWORD` | Asked for during deploy (Worker secret) | Password for the first `admin` account. |
-| `JWT_SECRET` | Worker → Settings → Variables and Secrets (type: Secret) | Secret used to sign admin logins. If unset, a random one is generated and stored automatically. |
-| Custom domain | Worker → Settings → Domains & Routes | Serve the app on your own domain. |
-| Discord webhook | Admin panel | Posts the veto summary to Discord when a match finishes. |
+## Quick start
 
-## Local development
+1. Click **Deploy to Cloudflare** above and sign in to Cloudflare.
+2. When asked, set `ADMIN_PASSWORD` (at least 8 characters).
+3. Click **Create and deploy**, then open the `*.workers.dev` address Cloudflare gives you.
+4. Sign in at `/admin` with username `admin` and the password you set.
 
-Requires Node.js 18+.
+The [installation guide](docs/installation.md) covers every step in detail, including custom domains, updates and deploying from the command line.
 
-```bash
-npm install          # installs Wrangler
-npm run build        # builds the React client into client/build
-npm run dev          # runs the Worker + Durable Object locally at http://localhost:8787
+## Configuration
+
+Settings are Worker variables. Set them in the Cloudflare dashboard under **Workers & Pages → your Worker → Settings → Variables and Secrets**. Changes apply right away, without a rebuild.
+
+| Name                     | Type   | Default                        | Purpose                                                                    |
+| :----------------------- | :----- | :----------------------------- | :------------------------------------------------------------------------- |
+| `ADMIN_PASSWORD`         | Secret | Random, printed in the logs    | Password for the first `admin` account. Only read when the app first runs. |
+| `JWT_SECRET`             | Secret | Generated and stored           | Key used to sign admin sessions.                                           |
+| `BRAND_NAME`             | Text   | None                           | Organisation name. Shown in the page title and Discord messages.           |
+| `BRAND_LOGO_URL`         | Text   | `/brand/logo.svg`              | Logo and favicon. A path inside the app or an `https://` URL.              |
+| `BRAND_FOOTER`           | Text   | `BRAND_NAME` or `CS2 Map Veto` | Footer text, for example `Acme Esports \| contact@acme.gg`.                |
+| `BRAND_DESCRIPTION`      | Text   | Generic description            | Text for search engines and link previews.                                 |
+| `BRAND_FINISHED_MESSAGE` | Text   | `VETO COMPLETED`               | Shown when a veto is complete, for example where to find the server IP.    |
+
+See [Branding](docs/installation.md#branding) for an example.
+
+## Usage
+
+![Creating a match](docs/create-match.jpg)
+
+1. Open the site, enter both team names and choose a format.
+2. Copy the three links: one for each team and one for the admin. Anyone else with the match address is a spectator.
+3. Each team opens its own link. The page shows whose turn it is and updates live for everyone.
+4. When the veto ends, the result stays in the match history, and the Discord webhook posts a summary if you set one.
+
+Admins can reset a match or undo the last step from the admin panel at `/admin`.
+
+## Development
+
+Requires Node.js 18 or later.
+
+```sh
+npm install        # installs Wrangler
+npm run build      # builds the React app into client/build
+npm run dev        # runs the Worker locally on http://localhost:8787
 ```
 
-To pick the local admin password, copy `.dev.vars.example` to `.dev.vars` and set `ADMIN_PASSWORD` before the first run. Otherwise the generated password is printed in the terminal.
+For live reload while editing the interface, keep `npm run dev` running and start the React dev server in a second terminal with `npm run dev:client`. It runs on port 3000 and talks to the Worker on port 8787.
 
-For live-reloading the UI while editing, keep `npm run dev` running and in a second terminal run `npm run dev:client` (React dev server on http://localhost:3000, talks to the Worker on :8787).
+To choose the local admin password, copy `.dev.vars.example` to `.dev.vars` and set `ADMIN_PASSWORD` before the first run. Otherwise the generated password is printed in the terminal.
 
-> **Windows:** if `npm run dev` fails with `SQLITE_CANTOPEN`, the project folder path is too long for Windows. Move the project to a shorter path or run `npx wrangler dev --persist-to C:/tmp/veto-state`.
+## How it works
 
-### Manual deploy from your machine
-
-```bash
-npx wrangler login
-npm run build
-npm run deploy
-```
-
-## Project layout
-
-```
-client/          React app (served as static assets)
-  src/realtime.js  WebSocket client (auto-reconnect, keep-alive)
+```text
+client/              React app, served as static files
+  src/realtime.js    WebSocket client with reconnect and keep-alive
+  src/branding.js    Reads the branding injected by the Worker
 worker/
-  index.js       Worker entry: routes /api/* and /ws to the Durable Object, everything else to the app
-  hub.js         VetoHub Durable Object: rooms, veto logic, REST API, users, timers (alarms)
-  crypto.js      JWT (HS256) and PBKDF2 password hashing via Web Crypto
-  discord.js     Discord webhook notifications
-wrangler.jsonc   Cloudflare configuration
+  index.js           Routes /api and /ws to the Durable Object, injects branding into pages
+  hub.js             VetoHub Durable Object: rooms, veto rules, REST API, accounts, timers
+  brand.js           Branding settings and HTML rewriting
+  crypto.js          Session tokens (HS256) and password hashing (PBKDF2)
+  discord.js         Discord webhook messages
+wrangler.jsonc       Cloudflare configuration
 ```
 
-## Tech Stack
+All matches, accounts and settings live in a single Durable Object with its own SQLite database. Live updates use hibernatable WebSockets, and turn timers use Durable Object alarms, so they keep running across restarts.
 
-React 19 · Cloudflare Workers · Durable Objects (SQLite, WebSocket Hibernation, Alarms)
+## License
+
+[MIT](LICENSE)
