@@ -24,7 +24,8 @@ It runs on Cloudflare Workers. A free Cloudflare account is enough, and there is
 
 ## Features
 
-- **Formats:** VRS Bo1, Bo3 and Bo5, FACEIT Bo1, Bo3 and Bo5, Wingman Bo1 and Bo3, and custom sequences with your own map list.
+- **Formats:** VRS Bo1, Bo3 and Bo5, FACEIT Bo1, Bo3 and Bo5, Wingman Bo1, Bo3 and Bo5, and custom sequences with your own map list.
+- **Wingman pool:** Cobblestone, Debris, Eldorado, Inferno, Nuke, Poseidon and Vertigo.
 - **Separate links** for the admin, each team and spectators. Only the team whose turn it is can act.
 - **Coin flip** to decide who starts, and **side selection** after each pick.
 - **Turn timer.** When it runs out, a random map is banned or picked so the veto keeps moving.

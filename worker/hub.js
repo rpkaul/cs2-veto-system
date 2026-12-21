@@ -407,7 +407,11 @@ export class VetoHub extends DurableObject {
             return json({ status: 'ok', database: 'connected', timestamp: new Date().toISOString() });
         }
 
-        if (path === '/api/maps' && method === 'GET') return json(this.getMaps());
+        if (path === '/api/maps' && method === 'GET') {
+            // ?mode=wingman returns the fixed Wingman pool; otherwise the editable 5v5 pool
+            if (url.searchParams.get('mode') === 'wingman') return json(WINGMAN_MAPS);
+            return json(this.getMaps());
+        }
 
         if (path === '/api/history' && method === 'GET') {
             const page = Math.max(1, parseInt(url.searchParams.get('page')) || 1);

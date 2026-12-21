@@ -11,10 +11,22 @@ const SOCKET_URL = process.env.REACT_APP_API_URL
 const LOGO_URL = BRAND.logoUrl;
 const socket = createSocket(SOCKET_URL);
 
+// Display name for a format key, e.g. "wingman7_bo3" -> "WINGMAN BO3", "bo1" -> "VRS BO1"
+const formatLabel = (format) => {
+    if (!format) return '';
+    if (/^bo\d$/.test(format)) return `VRS ${format.toUpperCase()}`;
+    return format.replace(/^wingman7_/, 'wingman_').replace(/_/g, ' ').toUpperCase();
+};
+
 // --- MAP PREFIX DETECTION ---
+// Maps whose image file name differs from the displayed name (de_cbble.png for Cobblestone)
+const MAP_FILE_KEYS = { cobblestone: 'cbble' };
+
 // Helper function to get the full map name with appropriate prefix
 const getMapNameWithPrefix = (mapName) => {
     if (!mapName) return mapName;
+    const fileKey = MAP_FILE_KEYS[mapName.toLowerCase()];
+    if (fileKey) return `de_${fileKey}`;
 
     // If map name already contains a prefix (has underscore), return as is
     if (mapName.includes('_')) {
@@ -328,6 +340,10 @@ const AnimatedBackground = () => (
 
 const RulesModal = ({ format, onClose }) => {
     const getRules = () => {
+        if (format === 'wingman7_bo1') return ["WINGMAN Bo1:", "1. Team A Bans 1", "2. Team B Bans 1", "3. Team A Bans 1", "4. Team B Bans 1", "5. Team A Bans 1", "6. Team B Bans 1", "7. Remaining Map (Knife for Side)"];
+        if (format === 'wingman7_bo3') return ["WINGMAN Bo3:", "1. Team A Bans 1", "2. Team B Bans 1", "3. Team A Picks 1", "4. Team B Picks Side", "5. Team B Picks 1", "6. Team A Picks Side", "7. Team A Bans 1", "8. Team B Bans 1", "9. Decider Map (Knife for Side)"];
+        if (format === 'wingman7_bo5') return ["WINGMAN Bo5:", "1. Team A Bans 1st Map", "2. Team B Bans 2nd Map", "3. Team A Picks 3rd map; Team B chooses the starting side", "4. Team B Picks 4th map; Team A chooses the starting side", "5. Team A picks 5th map; Team B chooses the starting side", "6. Team B picks 6th map; Team A chooses the starting side", "7. Left over map is played as decider ; knife round"];
+        // Older Wingman formats (6-map pool), kept so existing matches show their rules
         if (format.includes('wingman_bo1')) return ["WINGMAN Bo1:", "1. Team A Bans", "2. Team B Bans", "3. Team A Bans", "4. Team B Bans", "5. Team A Bans", "6. Last Map (Knife for Side)"];
         if (format.includes('wingman_bo3')) return ["WINGMAN Bo3:", "1. Team A Bans 2 maps", "2. Team A Picks 1 map (Team B picks side)", "3. Team B Picks 1 map (Team A picks side)", "4. Team B Bans 1 map", "5. Last Decider Map (Knife for Side)"];
         if (format.includes('faceit_bo1')) return ["FACEIT Bo1:", "1. Team A Bans 1", "2. Team B Bans 1", "3. Team A Bans 1", "4. Team B Bans 1", "5. Team A Bans 1", "6. Team B Bans 1", "7. Remaining Map (Knife for Side)"];
@@ -341,7 +357,7 @@ const RulesModal = ({ format, onClose }) => {
     return (
         <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.85)', zIndex: 2000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
             <div style={{ background: '#0f1219', border: '2px solid #00d4ff', borderRadius: '15px', padding: '20px', width: '90%', maxWidth: '600px', textAlign: 'center' }}>
-                <h2 style={{ color: '#fff', fontFamily: "'Rajdhani',sans-serif" }}>RULES: {format.toUpperCase().replace('_', ' ')}</h2>
+                <h2 style={{ color: '#fff', fontFamily: "'Rajdhani',sans-serif" }}>RULES: {formatLabel(format)}</h2>
                 <div style={{ textAlign: 'left', background: 'rgba(255,255,255,0.05)', padding: '20px', borderRadius: '10px', margin: '20px 0', color: '#ccc' }}>{getRules().map((r, i) => <div key={i}>{r}</div>)}</div>
                 <button onClick={onClose} style={{ background: '#00d4ff', border: 'none', padding: '10px 30px', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}>OK</button>
             </div>
@@ -827,6 +843,7 @@ export default function App() {
 
     const [createdLinks, setCreatedLinks] = useState(null);
     const [availableMaps, setAvailableMaps] = useState([]);
+    const [wingmanMaps, setWingmanMaps] = useState([]);
     const [customSelectedMaps, setCustomSelectedMaps] = useState([]);
     const [customSequence, setCustomSequence] = useState([]);
     const [userCustomMap, setUserCustomMap] = useState('');
@@ -924,6 +941,11 @@ export default function App() {
                 setAvailableMaps(data);
                 setCustomSelectedMaps(data.map(m => m.name));
             })
+            .catch(() => { });
+
+        fetch(`${SOCKET_URL}/api/maps?mode=wingman`)
+            .then(r => (r.ok ? r.json() : []))
+            .then(data => { if (Array.isArray(data)) setWingmanMaps(data); })
             .catch(() => { });
 
         if (isAdminRoute) {
@@ -1083,8 +1105,9 @@ export default function App() {
             if (type === 'bo3') format = 'faceit_bo3';
             if (type === 'bo5') format = 'faceit_bo5';
         } else if (vetoMode === 'wingman') {
-            if (type === 'bo1') format = 'wingman_bo1';
-            if (type === 'bo3') format = 'wingman_bo3';
+            if (type === 'bo1') format = 'wingman7_bo1';
+            if (type === 'bo3') format = 'wingman7_bo3';
+            if (type === 'bo5') format = 'wingman7_bo5';
         } else if (vetoMode === 'custom') {
             format = 'custom';
         }
@@ -1273,6 +1296,8 @@ export default function App() {
     };
 
     const styles = getStyles(isMobile);
+    // Map pool shown in the sidebar: the Wingman pool on the Wingman tab, the 5v5 pool otherwise
+    const previewMaps = vetoMode === 'wingman' && wingmanMaps.length > 0 ? wingmanMaps : availableMaps;
 
     // --- RENDER ADMIN ---
     if (isAdminRoute) {
@@ -2167,7 +2192,7 @@ export default function App() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                             <span style={{ fontSize: '0.65rem', color: '#555', letterSpacing: '0.5px' }}>{new Date(match.date).toLocaleString()}</span>
                                             <span style={{ padding: '2px 8px', borderRadius: '4px', fontSize: '0.65rem', fontWeight: '700', letterSpacing: '1px', background: match.format?.includes('bo1') ? 'rgba(0,212,255,0.08)' : match.format?.includes('bo3') ? 'rgba(168,85,247,0.08)' : 'rgba(255,0,85,0.08)', color: match.format?.includes('bo1') ? '#00d4ff' : match.format?.includes('bo3') ? '#a855f7' : '#ff0055' }}>
-                                                {match.format?.toUpperCase().replace('_', ' ')}
+                                                {formatLabel(match.format)}
                                             </span>
                                         </div>
                                     </div>
@@ -2338,8 +2363,8 @@ export default function App() {
 
                                 {/* ===== FORMAT BUTTONS - large action cards ===== */}
                                 {vetoMode !== 'custom' ? (
-                                    <div style={{ display: 'grid', gridTemplateColumns: vetoMode === 'wingman' ? '1fr 1fr' : '1fr 1fr 1fr', gap: '12px', marginBottom: '32px' }}>
-                                        {['bo1', 'bo3', ...(vetoMode !== 'wingman' ? ['bo5'] : [])].map(fmt => (
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '32px' }}>
+                                        {['bo1', 'bo3', 'bo5'].map(fmt => (
                                             <button key={fmt} onClick={() => createMatch(fmt)}
                                                 style={{ padding: '24px 16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.06)', background: 'rgba(255,255,255,0.02)', cursor: 'pointer', fontFamily: "'Rajdhani', sans-serif", transition: 'all 0.2s', textAlign: 'center', position: 'relative', overflow: 'hidden' }}
                                                 onMouseEnter={e => { e.currentTarget.style.borderColor = fmt === 'bo1' ? 'rgba(0,212,255,0.3)' : fmt === 'bo3' ? 'rgba(168,85,247,0.3)' : 'rgba(255,0,85,0.3)'; e.currentTarget.style.background = fmt === 'bo1' ? 'rgba(0,212,255,0.04)' : fmt === 'bo3' ? 'rgba(168,85,247,0.04)' : 'rgba(255,0,85,0.04)'; }}
@@ -2450,10 +2475,10 @@ export default function App() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                                             <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#00d4ff' }} />
                                             <span style={{ fontSize: '0.65rem', fontWeight: '700', letterSpacing: '3px', color: '#555' }}>ACTIVE MAP POOL</span>
-                                            <span style={{ fontSize: '0.6rem', color: '#555', marginLeft: 'auto' }}>{availableMaps.length} MAPS</span>
+                                            <span style={{ fontSize: '0.6rem', color: '#555', marginLeft: 'auto' }}>{previewMaps.length} MAPS</span>
                                         </div>
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                                            {availableMaps.slice(0, 9).map((m, idx) => {
+                                            {previewMaps.slice(0, 9).map((m, idx) => {
                                                 const mapUrls = getMapImageUrl(m.name, m.customImage);
                                                 return (
                                                     <div key={m.name} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.04)', background: 'rgba(0,0,0,0.3)', aspectRatio: '4/3', animation: `fadeIn 0.3s ease ${idx * 0.05}s both` }}>
@@ -2533,7 +2558,7 @@ export default function App() {
                 {/* Center: Format + Role */}
                 <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <span style={{ padding: '3px 10px', borderRadius: '4px', fontSize: '0.65rem', fontWeight: '700', letterSpacing: '2px', background: 'rgba(255,255,255,0.04)', color: '#666', fontFamily: "'Rajdhani', sans-serif" }}>
-                        {gameState.format?.toUpperCase().replace('_', ' ')}
+                        {formatLabel(gameState.format)}
                     </span>
                     <span style={{ color: '#444', fontSize: '0.6rem' }}>•</span>
                     <span style={{ padding: '3px 10px', borderRadius: '4px', fontSize: '0.65rem', fontWeight: '700', letterSpacing: '1px', color: roleData.color, fontFamily: "'Rajdhani', sans-serif" }}>
