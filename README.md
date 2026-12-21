@@ -49,6 +49,15 @@ For live-reloading the UI while editing, keep `npm run dev` running and in a sec
 
 > **Windows:** if `npm run dev` fails with `SQLITE_CANTOPEN`, the project folder path is too long for Windows. Move the project to a shorter path or run `npx wrangler dev --persist-to C:/tmp/veto-state`.
 
+### Auto-deploy with GitHub Actions
+
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) builds and deploys on every push to `main` (and can be run by hand from the **Actions** tab). In the repo's **Settings → Secrets and variables → Actions**, add:
+
+- Variable `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account ID.
+- Secret `CLOUDFLARE_API_TOKEN`: create one at Cloudflare dashboard → My Profile → API Tokens → **Create Token** → "Edit Cloudflare Workers" template.
+
+Without `CLOUDFLARE_ACCOUNT_ID` the workflow is skipped. Copies made with the Deploy button use Cloudflare's own Workers Builds instead. Worker secrets such as `ADMIN_PASSWORD` are kept between deploys.
+
 ### Manual deploy from your machine
 
 ```bash
