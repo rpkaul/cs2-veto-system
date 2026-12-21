@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createSocket } from './realtime';
+import lotLogo from './assets/lot-logo.webp';
 
 // --- CONFIGURATION ---
 // In development the React dev server runs on :3000 and `wrangler dev` on :8787.
@@ -7,7 +8,7 @@ import { createSocket } from './realtime';
 const SOCKET_URL = process.env.REACT_APP_API_URL
     || (window.location.port === "3000" ? `http://${window.location.hostname}:8787` : window.location.origin);
 
-const LOGO_URL = "https://i.ibb.co/0yLfyyQt/LOT-LOGO-03.jpg";
+const LOGO_URL = lotLogo; // bundled Legends of Tomorrow logo
 const socket = createSocket(SOCKET_URL);
 
 // --- MAP PREFIX DETECTION ---
