@@ -1334,8 +1334,8 @@ export default function App() {
         const handleChangePassword = () => {
             setPasswordError('');
             setPasswordSuccess('');
-            if (!newPassword || newPassword.length < 4) {
-                setPasswordError('Password must be at least 4 characters');
+            if (!newPassword || newPassword.length < 8) {
+                setPasswordError('Password must be at least 8 characters');
                 return;
             }
             if (newPassword !== confirmPassword) {
@@ -1432,8 +1432,8 @@ export default function App() {
         };
 
         const handleResetUserPassword = (userId) => {
-            const pwd = window.prompt('Enter new password (min 4 chars):');
-            if (!pwd || pwd.length < 4) { alert('Password must be at least 4 characters'); return; }
+            const pwd = window.prompt('Enter new password (min 8 chars):');
+            if (!pwd || pwd.length < 8) { alert('Password must be at least 8 characters'); return; }
             const token = localStorage.getItem('authToken');
             fetch(`${SOCKET_URL}/api/admin/users/${userId}/reset-password`, {
                 method: 'POST',
@@ -1528,10 +1528,6 @@ export default function App() {
                             </button>
                         </form>
 
-                        {/* Footer hint */}
-                        <div style={{ textAlign: 'center', marginTop: '32px', color: 'rgba(255,255,255,0.15)', fontSize: '0.75rem', letterSpacing: '1px' }}>
-                            Default: admin / admin123
-                        </div>
                     </div>
 
                     {/* Footer */}
@@ -2061,7 +2057,7 @@ export default function App() {
                             <input type="password" placeholder="Confirm New Password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className="admin-login-input" style={{ width: '100%', boxSizing: 'border-box', marginBottom: '20px' }} />
                             <button
                                 onClick={() => {
-                                    if (!newPassword || newPassword.length < 6) { setPasswordError('Password must be at least 6 characters'); return; }
+                                    if (!newPassword || newPassword.length < 8) { setPasswordError('Password must be at least 8 characters'); return; }
                                     if (newPassword !== confirmPassword) { setPasswordError('Passwords do not match'); return; }
                                     setPasswordError('');
                                     fetch(`${SOCKET_URL}/api/auth/change-password`, {

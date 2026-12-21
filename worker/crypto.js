@@ -9,6 +9,19 @@ export const randomHex = (bytes) =>
 
 export const randomBit = () => crypto.getRandomValues(new Uint8Array(1))[0] & 1;
 
+// 16-character random password (about 95 bits), without look-alike characters (0/O, 1/l/I)
+const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+export function randomPassword(length = 16) {
+    const out = [];
+    const limit = 256 - (256 % PASSWORD_ALPHABET.length); // avoid modulo bias
+    while (out.length < length) {
+        for (const b of crypto.getRandomValues(new Uint8Array(length * 2))) {
+            if (b < limit && out.length < length) out.push(PASSWORD_ALPHABET[b % PASSWORD_ALPHABET.length]);
+        }
+    }
+    return out.join('');
+}
+
 const toB64 = (bytes) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 const fromB64 = (b64) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 const b64url = (bytes) => toB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

@@ -9,22 +9,26 @@ Runs entirely on **Cloudflare Workers** (free plan): a Worker serves the React a
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rpkaul/cs2-veto-system)
 
 1. Click the button and sign in to Cloudflare (a free account works).
-2. Keep the defaults and click **Create and deploy**. Cloudflare copies this repo to your GitHub, builds the app, and creates the Durable Object for you.
-3. Open your new `*.workers.dev` URL. That's it, there is nothing to configure.
+2. Enter an **ADMIN_PASSWORD** (at least 8 characters) when asked, then click **Create and deploy**. Cloudflare copies this repo to your GitHub, builds the app, and creates the Durable Object for you.
+3. Open your new `*.workers.dev` URL.
 
 Future pushes to your copy of the repo are deployed automatically.
 
-## Default Admin Login
+## Admin Login
 
 - URL: `https://<your-app>.workers.dev/admin`
 - Username: `admin`
-- Password: `admin123`
-- You'll be prompted to change the password on first login. **Do this right away.**
+- Password: the `ADMIN_PASSWORD` you entered during deploy.
+
+There is no built-in default password. If you left `ADMIN_PASSWORD` empty (or under 8 characters), a random 16-character password is generated the first time the app starts and printed **once** in the Worker logs (Cloudflare dashboard → your Worker → **Logs**, look for `[SETUP]`). You'll be asked to change it on first login.
+
+`ADMIN_PASSWORD` is only used to create the first admin account. Changing it later does nothing; change the password from the admin panel instead. All passwords must be at least 8 characters.
 
 ## Optional settings
 
 | Setting | Where | What it does |
 | --- | --- | --- |
+| `ADMIN_PASSWORD` | Asked for during deploy (Worker secret) | Password for the first `admin` account. |
 | `JWT_SECRET` | Worker → Settings → Variables and Secrets (type: Secret) | Secret used to sign admin logins. If unset, a random one is generated and stored automatically. |
 | Custom domain | Worker → Settings → Domains & Routes | Serve the app on your own domain. |
 | Discord webhook | Admin panel | Posts the veto summary to Discord when a match finishes. |
@@ -38,6 +42,8 @@ npm install          # installs Wrangler
 npm run build        # builds the React client into client/build
 npm run dev          # runs the Worker + Durable Object locally at http://localhost:8787
 ```
+
+To pick the local admin password, copy `.dev.vars.example` to `.dev.vars` and set `ADMIN_PASSWORD` before the first run. Otherwise the generated password is printed in the terminal.
 
 For live-reloading the UI while editing, keep `npm run dev` running and in a second terminal run `npm run dev:client` (React dev server on http://localhost:3000, talks to the Worker on :8787).
 

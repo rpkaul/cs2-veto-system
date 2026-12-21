@@ -12,5 +12,12 @@
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_PASSWORD": {
+        "description": "Password for the **admin** account (at least 8 characters). Used only when the app first starts. Leave empty to have a random one generated and printed once in the Worker logs."
+      }
+    }
   }
 }

@@ -6,13 +6,16 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { ALL_PERMISSIONS, DEFAULT_MAPS, WINGMAN_MAPS, SEQUENCES, VALID_TEAMS, VALID_ACTIONS, VALID_SIDES } from './constants.js';
-import { randomHex, randomBit, signJwt, verifyJwt, hashPassword, verifyPassword } from './crypto.js';
+import { randomHex, randomBit, randomPassword, signJwt, verifyJwt, hashPassword, verifyPassword } from './crypto.js';
 import { isValidDiscordWebhook, sendMatchComplete, testWebhook } from './discord.js';
 
 const MAX_MESSAGE_CHARS = 900_000;   // Workers WebSocket messages are capped at 1 MiB
 const MAX_LOGO_CHARS = 400_000;      // logos are resized client-side; keep rows well under SQLite's 2 MB limit
 const MAX_NAME_CHARS = 64;
 const TOKEN_TTL_SECONDS = 24 * 60 * 60;
+const MIN_PASSWORD_LENGTH = 8;
+const PASSWORD_ERROR = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+const isStrongEnough = (pw) => typeof pw === 'string' && pw.length >= MIN_PASSWORD_LENGTH;
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -100,15 +103,36 @@ export class VetoHub extends DurableObject {
         this.sql.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
     }
 
+    // Create the first super admin. The password comes from the ADMIN_PASSWORD secret
+    // (asked for by the Deploy to Cloudflare button). If it's missing or too weak, a random
+    // password is generated and written once to the Worker logs, and must be changed on first login.
     async seedDefaultAdmin() {
         const { count } = this.sql.exec('SELECT COUNT(*) AS count FROM users').one();
         if (count > 0) return;
+
+        let password = typeof this.env.ADMIN_PASSWORD === 'string' ? this.env.ADMIN_PASSWORD.trim() : '';
+        let generated = false;
+        if (password.length < MIN_PASSWORD_LENGTH) {
+            if (password) console.warn(`[SETUP] ADMIN_PASSWORD is shorter than ${MIN_PASSWORD_LENGTH} characters and was ignored.`);
+            password = randomPassword();
+            generated = true;
+        }
+
         const now = new Date().toISOString();
         this.sql.exec(
             `INSERT INTO users (username, password_hash, role, permissions, must_change_password, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            'admin', await hashPassword('admin123'), 'super_admin', JSON.stringify(ALL_PERMISSIONS), 1, now, now
+            'admin', await hashPassword(password), 'super_admin', JSON.stringify(ALL_PERMISSIONS), generated ? 1 : 0, now, now
         );
+
+        if (generated) {
+            console.log('════════════════════════════════════════════════════════');
+            console.log(`[SETUP] Admin account created. Username: admin  Password: ${password}`);
+            console.log('[SETUP] This password is shown only once. Change it after logging in at /admin.');
+            console.log('════════════════════════════════════════════════════════');
+        } else {
+            console.log('[SETUP] Admin account created with the password from ADMIN_PASSWORD. Username: admin');
+        }
     }
 
     getSetting(key) {
@@ -415,7 +439,7 @@ export class VetoHub extends DurableObject {
         if (path === '/api/auth/change-password' && method === 'POST') {
             const denied = await requireAuth(); if (denied) return denied;
             const { currentPassword, newPassword } = body;
-            if (typeof newPassword !== 'string' || newPassword.length < 4) return json({ error: 'New password must be at least 4 characters' }, 400);
+            if (!isStrongEnough(newPassword)) return json({ error: PASSWORD_ERROR }, 400);
             const user = this.getUserById((await auth()).id);
             if (!user) return json({ error: 'User not found' }, 404);
             if (!user.must_change_password) {
@@ -451,7 +475,7 @@ export class VetoHub extends DurableObject {
             const { username, password, role, permissions } = body;
             if (!username || !password) return json({ error: 'Username and password required' }, 400);
             if (typeof username !== 'string' || username.length < 3) return json({ error: 'Username must be at least 3 characters' }, 400);
-            if (typeof password !== 'string' || password.length < 4) return json({ error: 'Password must be at least 4 characters' }, 400);
+            if (!isStrongEnough(password)) return json({ error: PASSWORD_ERROR }, 400);
             if (role && !['admin', 'super_admin'].includes(role)) return json({ error: 'Invalid role. Must be admin or super_admin' }, 400);
             const perms = Array.isArray(permissions) ? permissions.filter(p => ALL_PERMISSIONS.includes(p)) : [];
             if (this.getUserByUsername(username)) return json({ error: 'Username already exists' }, 400);
@@ -474,7 +498,7 @@ export class VetoHub extends DurableObject {
 
             if (userMatch[2] && method === 'POST') {
                 const { newPassword } = body;
-                if (typeof newPassword !== 'string' || newPassword.length < 4) return json({ error: 'Password must be at least 4 characters' }, 400);
+                if (!isStrongEnough(newPassword)) return json({ error: PASSWORD_ERROR }, 400);
                 if (!target) return json({ error: 'User not found' }, 404);
                 this.sql.exec('UPDATE users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?',
                     await hashPassword(newPassword), new Date().toISOString(), userId);

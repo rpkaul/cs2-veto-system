@@ -1,0 +1,1 @@
+ADMIN_PASSWORD= # Password for the "admin" account (min 8 characters). Leave empty to generate one; it will be shown once in the Worker logs.
