@@ -835,7 +835,10 @@ export default function App() {
     const [soundEnabled, setSoundEnabled] = useState(localStorage.getItem('soundEnabled') !== 'false'); // Default enabled
     const [userCount, setUserCount] = useState(0); // Track total connected users
 
-    const prevLogsRef = useRef([]); // Track previous logs to detect new actions 
+    const prevLogsRef = useRef([]); // Track previous logs to detect new actions
+    // Keep latest soundEnabled in a ref so toggling sound doesn't re-run the socket setup effect
+    const soundEnabledRef = useRef(soundEnabled);
+    useEffect(() => { soundEnabledRef.current = soundEnabled; }, [soundEnabled]);
 
     const [vetoMode, setVetoMode] = useState('vrs');
 
@@ -974,16 +977,27 @@ export default function App() {
         }
 
         // Listen for total user count updates (works on all pages)
-        socket.on('user_count', (count) => {
-            setUserCount(count);
-        });
+        const handleUserCount = (count) => setUserCount(count);
+        socket.on('user_count', handleUserCount);
 
+        const handleServerError = (msg) => {
+            setIsGenerating(false);
+            if (typeof msg === 'string') alert(msg);
+        };
+        socket.on('error', handleServerError);
+
+        // (Re)join the match room on every (re)connect so the page keeps updating
+        // after network blips or server restarts.
+        const joinRoom = () => {
+            if (params.room && !isAdminRoute) socket.emit('join_room', { roomId: params.room, key: params.key });
+        };
 
         if (params.room && !isAdminRoute) {
-            socket.emit('join_room', { roomId: params.room, key: params.key });
+            joinRoom();
+            socket.on('connect', joinRoom);
             socket.on('update_state', (data) => {
                 // Detect new actions by comparing logs
-                if (data && data.logs && prevLogsRef.current.length > 0 && soundEnabled) {
+                if (data && data.logs && prevLogsRef.current.length > 0 && soundEnabledRef.current) {
                     const newLogs = data.logs.slice(prevLogsRef.current.length);
                     newLogs.forEach(log => {
                         if (log.includes('[BAN]')) playSound('ban');
@@ -1006,7 +1020,7 @@ export default function App() {
             socket.on('role_assigned', (role) => setMyRole(role));
         }
 
-        socket.on('match_created', ({ roomId, keys }) => {
+        const handleMatchCreated = ({ roomId, keys }) => {
             const links = {
                 admin: `${window.location.origin}/?room=${roomId}&key=${keys.admin}`,
                 teamA: `${window.location.origin}/?room=${roomId}&key=${keys.A}`,
@@ -1020,10 +1034,20 @@ export default function App() {
             } else {
                 setTimeout(() => { setIsGenerating(false); setCreatedLinks(links); }, 800);
             }
-        });
+        };
+        socket.on('match_created', handleMatchCreated);
 
-        return () => { socket.off('update_state'); socket.off('role_assigned'); window.removeEventListener('resize', handleResize); };
-    }, [params.room, params.key, isAdminRoute, fetchAdminHistory, fetchMapPool, fetchUsers, fetchPermissions, soundEnabled]);
+        return () => {
+            socket.off('update_state');
+            socket.off('role_assigned');
+            socket.off('connect', joinRoom);
+            socket.off('user_count', handleUserCount);
+            socket.off('error', handleServerError);
+            socket.off('match_created', handleMatchCreated);
+            window.removeEventListener('resize', handleResize);
+            if (link.parentNode) link.parentNode.removeChild(link);
+        };
+    }, [params.room, params.key, isAdminRoute, fetchAdminHistory, fetchMapPool, fetchUsers, fetchPermissions]);
 
     const handleLogoUpload = (e, team) => {
         const file = e.target.files[0];
@@ -1203,10 +1227,11 @@ export default function App() {
     const getMapLogData = (mapName) => {
         if (!gameState || !gameState.logs) return null;
         const banLog = gameState.logs.find(l => l.includes(`banned ${mapName}`));
-        if (banLog) return { type: 'ban', team: banLog.split(' banned ')[0].replace('[BAN] ', '').trim() };
+        const stripTag = (s) => s.replace(/^\[[A-Z-]+\]\s*/, '').trim(); // removes [BAN], [AUTO-BAN], [PICK], [AUTO-PICK]
+        if (banLog) return { type: 'ban', team: stripTag(banLog.split(' banned ')[0]) };
         const pickLog = gameState.logs.find(l => l.includes(`picked ${mapName}`));
         if (pickLog) {
-            const teamName = pickLog.split(' picked ')[0].replace('[PICK] ', '').trim();
+            const teamName = stripTag(pickLog.split(' picked ')[0]);
             let sideText = "WAITING FOR SIDE";
 
             // First check if side is in the pickLog itself (inline format)

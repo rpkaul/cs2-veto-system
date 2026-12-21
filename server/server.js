@@ -58,6 +58,9 @@ if (fs.existsSync(clientBuildPath)) {
 
 const MAPS_FILE = path.join(__dirname, 'maps.json');
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+if (!process.env.JWT_SECRET) {
+    console.warn('[SERVER] ⚠️  JWT_SECRET not set in .env — using a random secret; admin logins will reset on every restart.');
+}
 
 // ==================== JWT AUTH MIDDLEWARE ====================
 function authenticateToken(req, res, next) {
@@ -68,13 +71,34 @@ function authenticateToken(req, res, next) {
         return res.status(401).json({ error: 'Authentication required' });
     }
 
+    verifyTokenUser(token)
+        .then(user => {
+            if (!user) return res.status(401).json({ error: 'Invalid or expired token' });
+            req.user = user;
+            next();
+        })
+        .catch(() => res.status(500).json({ error: 'Authentication failed' }));
+}
+
+// Verify a JWT and load the user fresh from the DB, so deleted users lose access
+// immediately and role/permission changes apply without waiting for token expiry.
+async function verifyTokenUser(token) {
+    if (!token) return null;
+    let decoded;
     try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        req.user = decoded;
-        next();
+        decoded = jwt.verify(token, JWT_SECRET);
     } catch (err) {
-        return res.status(401).json({ error: 'Invalid or expired token' });
+        return null;
     }
+    const user = await db.getUserById(decoded.id);
+    if (!user) return null;
+    return { id: user.id, username: user.username, role: user.role, permissions: user.permissions || [] };
+}
+
+function userHasPermission(user, permission) {
+    if (!user) return false;
+    if (user.role === 'super_admin') return true;
+    return Array.isArray(user.permissions) && user.permissions.includes(permission);
 }
 
 function requirePermission(permission) {
@@ -143,8 +167,23 @@ async function loadData() {
                 console.error("[MIGRATION] Error loading from JSON:", jsonError);
             }
         }
+
+        // Restore turn timers for matches that were mid-veto when the server stopped
+        Object.values(rooms).forEach(room => {
+            room.timerHandle = null;
+            if (room.finished || !room.useTimer) { room.timerEndsAt = null; return; }
+            const ready = room.ready && room.ready.A && room.ready.B;
+            const coinDone = !room.useCoinFlip || (room.coinFlip && room.coinFlip.status === 'done');
+            if (ready && coinDone) {
+                const remaining = room.timerEndsAt ? room.timerEndsAt - Date.now() : 0;
+                startTurnTimer(room.id, Math.max(remaining, 5000));
+            } else {
+                room.timerEndsAt = null;
+            }
+        });
     } catch (e) {
-        // Database loading error handled silently
+        console.error('[SERVER] ❌ Failed to load data from database:', e.message);
+        throw e;
     }
 }
 
@@ -413,9 +452,11 @@ app.get('/api/admin/permissions', authenticateToken, requireSuperAdmin, (req, re
 // ==================== PUBLIC ROUTES ====================
 app.get('/api/history', async (req, res) => {
     try {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
+        const page = Math.max(1, parseInt(req.query.page) || 1);
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 10));
         const results = await db.getPaginatedMatches(page, limit);
+        // Never expose private per-match webhook URLs publicly
+        results.matches = results.matches.map(({ tempWebhookUrl, ...safe }) => safe);
         res.json(results);
     } catch (error) {
         console.error("[API] Error fetching history:", error);
@@ -560,12 +601,28 @@ const SEQUENCES = {
 
 const generateKey = (len = 16) => crypto.randomBytes(len).toString('hex');
 
-const startTurnTimer = (roomId) => {
+const VALID_TEAMS = ['A', 'B', 'System'];
+const VALID_ACTIONS = ['ban', 'pick', 'side', 'knife'];
+const VALID_SIDES = ['CT', 'T'];
+
+const isValidSequence = (seq) => Array.isArray(seq) && seq.length > 0 && seq.length <= 50 &&
+    seq.every(s => s && VALID_TEAMS.includes(s.t) && VALID_ACTIONS.includes(s.a));
+
+const getTeamName = (room, t) => t === 'A' ? (room.teamA || 'Team A') : (t === 'B' ? (room.teamB || 'Team B') : 'System');
+
+const emitState = (roomId) => {
+    const room = rooms[roomId];
+    if (!room) return;
+    const { keys, timerHandle, tempWebhookUrl: _twh, ...safe } = room;
+    io.to(roomId).emit('update_state', safe);
+};
+
+const startTurnTimer = (roomId, overrideMs = null) => {
     const room = rooms[roomId];
     if (!room || room.finished) return;
     if (room.timerHandle) clearTimeout(room.timerHandle);
     const timerSeconds = room.timerDuration || 60; // Get timer duration in seconds
-    const duration = timerSeconds * 1000; // Convert to milliseconds
+    const duration = overrideMs || timerSeconds * 1000; // Convert to milliseconds
     room.timerEndsAt = Date.now() + duration;
     room.timerHandle = setTimeout(() => { handleAutoAction(roomId); }, duration);
 };
@@ -592,8 +649,9 @@ const handleAutoAction = (roomId) => {
                 room.playedMaps.push(randomMap.name);
                 room.logs.push(`[AUTO-PICK] ${teamName} picked ${randomMap.name} (Timeout)`);
             }
-            room.step++;
         }
+        // Advance even if no map was available, otherwise the timer loops forever
+        room.step++;
     } else if (step.a === 'side') {
         let target = room.lastPickedMap;
         if (!target) { const d = room.maps.find(m => m.status === 'available'); if (d) target = d.name; }
@@ -611,15 +669,17 @@ const handleAutoAction = (roomId) => {
                 room.logs.push(`[AUTO-SIDE] ${teamName} chose ${randomSide} for ${target} (Timeout)`);
             }
             room.lastPickedMap = null;
-            room.step++;
         }
+        // Advance even if there was no map to assign a side to
+        room.step++;
+    } else {
+        room.step++;
     }
 
     checkMatchEnd(room);
-    if (!room.finished) { startTurnTimer(roomId); } else { room.timerEndsAt = null; }
+    if (!room.finished) { startTurnTimer(roomId); } else { room.timerEndsAt = null; room.timerHandle = null; notifyWebhook(roomId, 'match_complete', {}); }
     saveHistory(roomId);
-    const { keys, timerHandle, tempWebhookUrl: _twh, ...safe } = room;
-    io.to(roomId).emit('update_state', safe);
+    emitState(roomId);
 };
 
 const checkMatchEnd = (room) => {
@@ -676,17 +736,33 @@ io.on('connection', (socket) => {
     // Broadcast to all clients
     broadcastUserCount();
 
-    socket.on('create_match', ({ teamA, teamB, teamALogo, teamBLogo, format, customMapNames, customSequence, useTimer, useCoinFlip, timerDuration, tempWebhookUrl }) => {
-        console.log('[CREATE_MATCH] Timer enabled:', useTimer, 'Timer duration:', timerDuration, 'Type:', typeof timerDuration);
-        const roomId = generateKey(6);
-        let finalSequence = SEQUENCES[format];
-        if (format === 'custom' && Array.isArray(customSequence) && customSequence.length > 0) finalSequence = customSequence;
+    socket.on('create_match', (payload) => {
+        const { teamA, teamB, teamALogo, teamBLogo, format, customMapNames, customSequence, useTimer, useCoinFlip, timerDuration, tempWebhookUrl } = payload || {};
+        if (typeof format !== 'string') return socket.emit('error', 'Invalid format');
 
+        let finalSequence;
+        if (format === 'custom') {
+            if (!isValidSequence(customSequence)) return socket.emit('error', 'Invalid custom sequence');
+            if (!Array.isArray(customMapNames) || customMapNames.length === 0 || !customMapNames.every(n => typeof n === 'string' && n.trim())) {
+                return socket.emit('error', 'Invalid custom map list');
+            }
+            finalSequence = customSequence.map(s => ({ t: s.t, a: s.a }));
+        } else if (SEQUENCES[format]) {
+            finalSequence = SEQUENCES[format];
+        } else {
+            return socket.emit('error', 'Unknown format');
+        }
+
+        if (tempWebhookUrl && !discordWebhook.isValidDiscordWebhook(tempWebhookUrl)) {
+            return socket.emit('error', 'Invalid Discord webhook URL');
+        }
+
+        const roomId = generateKey(6);
         let finalMaps = [];
         if (format.startsWith('wingman')) {
             finalMaps = WINGMAN_MAPS.map(m => ({ name: m.name, customImage: null, status: 'available', pickedBy: null, side: null }));
         } else if (format === 'custom' && Array.isArray(customMapNames) && customMapNames.length > 0) {
-            finalMaps = customMapNames.map(name => {
+            finalMaps = [...new Set(customMapNames.map(n => n.trim()))].map(name => {
                 const existing = activeMaps.find(m => m.name === name);
                 return { name: name, customImage: existing ? (existing.customImage || null) : null, status: 'available', pickedBy: null, side: null };
             });
@@ -694,7 +770,7 @@ io.on('connection', (socket) => {
             finalMaps = activeMaps.map(m => ({ name: m.name, customImage: m.customImage || null, status: 'available', pickedBy: null, side: null }));
         }
 
-        const parsedTimerDuration = useTimer ? (parseInt(timerDuration) || 60) : 60;
+        const parsedTimerDuration = useTimer ? Math.min(600, Math.max(10, parseInt(timerDuration) || 60)) : 60;
         rooms[roomId] = {
             id: roomId, date: new Date().toISOString(),
             keys: { admin: generateKey(8), A: generateKey(8), B: generateKey(8) },
@@ -716,8 +792,9 @@ io.on('connection', (socket) => {
         socket.emit('match_created', { roomId, keys: rooms[roomId].keys });
     });
 
-    socket.on('join_room', ({ roomId, key }) => {
-        if (!rooms[roomId]) return socket.emit('error', 'Match not found');
+    socket.on('join_room', ({ roomId, key } = {}) => {
+        if (!roomId || !rooms[roomId]) return socket.emit('error', 'Match not found');
+        const alreadyInRoom = socket.currentRoom === roomId;
 
         // Leave previous room if any
         if (socket.currentRoom && socket.currentRoom !== roomId) {
@@ -730,8 +807,8 @@ io.on('connection', (socket) => {
         socket.join(roomId);
         socket.currentRoom = roomId;
 
-        // Increment room user count
-        roomUserCounts[roomId] = (roomUserCounts[roomId] || 0) + 1;
+        // Increment room user count (only once per socket per room)
+        if (!alreadyInRoom) roomUserCounts[roomId] = (roomUserCounts[roomId] || 0) + 1;
         broadcastRoomUserCount(roomId);
 
         const room = rooms[roomId];
@@ -774,6 +851,7 @@ io.on('connection', (socket) => {
         const room = rooms[roomId];
         if (!room || !room.useCoinFlip || !room.coinFlip || room.coinFlip.status !== 'waiting_call') return;
         if (key !== room.keys.A) return;
+        if (call !== 'heads' && call !== 'tails') return;
 
         const result = crypto.randomInt(0, 2) === 0 ? 'heads' : 'tails';
         const winner = (call === result) ? 'A' : 'B';
@@ -796,9 +874,10 @@ io.on('connection', (socket) => {
     socket.on('coin_decision', ({ roomId, decision, key }) => {
         // decision: 'first' (We Start) or 'second' (They Start)
         const room = rooms[roomId];
-        if (!room || !room.useCoinFlip || room.coinFlip.status !== 'deciding') return;
+        if (!room || !room.useCoinFlip || !room.coinFlip || room.coinFlip.status !== 'deciding') return;
+        if (decision !== 'first' && decision !== 'second') return;
         const winner = room.coinFlip.winner;
-        if (key !== room.keys[winner]) return;
+        if (!key || key !== room.keys[winner]) return;
 
         let swapSequence = false;
         // Default: A starts.
@@ -838,13 +917,17 @@ io.on('connection', (socket) => {
 
         const currentStep = room.sequence[room.step];
         if (!currentStep) return; // Safety check: step might be undefined
-        if (currentStep.t !== 'System' && key !== room.keys.admin && key !== room.keys[currentStep.t]) return;
+        // Only the acting team (or the match admin) may act; 'System' steps are admin-only
+        const isMatchAdmin = !!key && key === room.keys.admin;
+        const isActingTeam = !!key && currentStep.t !== 'System' && key === room.keys[currentStep.t];
+        if (!isMatchAdmin && !isActingTeam) return;
+        if (currentStep.a === 'side' && !VALID_SIDES.includes(data)) return;
 
         if (currentStep.a === 'ban' || currentStep.a === 'pick') {
             const idx = room.maps.findIndex(m => m.name === data);
             if (idx === -1 || room.maps[idx].status !== 'available') return;
             const map = room.maps[idx];
-            const teamName = currentStep.t === 'A' ? room.teamA : room.teamB;
+            const teamName = getTeamName(room, currentStep.t);
 
             if (currentStep.a === 'ban') {
                 map.status = 'banned';
@@ -869,7 +952,7 @@ io.on('connection', (socket) => {
             const idx = room.maps.findIndex(m => m.name === target);
             if (idx !== -1) {
                 room.maps[idx].side = data;
-                const teamName = currentStep.t === 'A' ? room.teamA : room.teamB;
+                const teamName = getTeamName(room, currentStep.t);
                 const lastLogIndex = room.logs.length - 1;
                 const lastLog = room.logs[lastLogIndex];
                 if (lastLog && lastLog.includes(`picked ${target}`)) {
@@ -883,14 +966,21 @@ io.on('connection', (socket) => {
 
                 room.lastPickedMap = null;
                 room.step++;
+            } else {
+                return; // No map to assign a side to; ignore
             }
+        } else {
+            return; // Unknown action type
         }
 
+        // Check for match end BEFORE restarting the timer so finished matches don't keep a countdown
+        checkMatchEnd(room);
+
         if (room.useTimer) {
-            if (room.timerHandle) { clearTimeout(room.timerHandle); room.timerEndsAt = null; }
+            if (room.timerHandle) { clearTimeout(room.timerHandle); room.timerHandle = null; }
+            room.timerEndsAt = null;
             if (!room.finished && room.ready.A && room.ready.B) { startTurnTimer(roomId); }
         }
-        checkMatchEnd(room);
 
         // Send webhook if match just finished
         if (room.finished) {
@@ -898,16 +988,16 @@ io.on('connection', (socket) => {
         }
 
         saveHistory(roomId);
-        const { keys, timerHandle, tempWebhookUrl: _twh, ...safe } = room;
-        io.to(roomId).emit('update_state', safe);
+        emitState(roomId);
     });
 
-    socket.on('admin_reset_match', ({ roomId, token }) => {
+    socket.on('admin_reset_match', async ({ roomId, token } = {}) => {
         const room = rooms[roomId];
-        let authorized = false;
-        if (token) { try { jwt.verify(token, JWT_SECRET); authorized = true; } catch(e) {} }
-        if (!room || !authorized) return;
+        if (!room) return;
+        const user = await verifyTokenUser(token).catch(() => null);
+        if (!userHasPermission(user, 'reset_match')) return socket.emit('error', 'Permission denied');
         if (room.timerHandle) clearTimeout(room.timerHandle);
+        room.timerHandle = null;
         room.step = 0;
         room.logs = [`[ADMIN] Match reset by Admin`];
         room.finished = false;
@@ -920,49 +1010,90 @@ io.on('connection', (socket) => {
         room.coinFlip = room.useCoinFlip ? { status: 'waiting_call', winner: null, result: null } : null;
         room.maps.forEach(m => { m.status = 'available'; m.pickedBy = null; m.side = null; });
         saveHistory(roomId);
-        const { keys, timerHandle, tempWebhookUrl: _twh, ...safe } = room;
-        io.to(roomId).emit('update_state', safe);
+        emitState(roomId);
     });
 
-    socket.on('admin_undo_step', ({ roomId, token }) => {
+    socket.on('admin_undo_step', async ({ roomId, token } = {}) => {
         const room = rooms[roomId];
-        let authorized = false;
-        if (token) { try { jwt.verify(token, JWT_SECRET); authorized = true; } catch(e) {} }
-        if (!room || !authorized || room.step === 0) return;
+        if (!room) return;
+        const user = await verifyTokenUser(token).catch(() => null);
+        if (!userHasPermission(user, 'reset_match')) return socket.emit('error', 'Permission denied');
+        if (room.step === 0) return;
         if (room.timerHandle) clearTimeout(room.timerHandle);
+        room.timerHandle = null;
         room.timerEndsAt = null;
-        room.step--;
-        if (room.finished) room.finished = false;
-        const lastLog = room.logs[room.logs.length - 1];
-        if (!lastLog) return; // Safety check: no logs to undo
-        if (lastLog.includes('(') && lastLog.includes('side for')) {
-            const splitIdx = lastLog.indexOf('(');
-            const mapNameMatch = lastLog.match(/side for (.*?)\)/);
-            if (mapNameMatch) {
-                const mapName = mapNameMatch[1];
-                const map = room.maps.find(m => m.name === mapName);
-                if (map) map.side = null;
-                room.logs[room.logs.length - 1] = lastLog.substring(0, splitIdx).trim();
-                room.lastPickedMap = mapName;
+
+        // Find which map a log line refers to, by the text that follows the action verb.
+        // Longest names first so "Nuke" doesn't shadow e.g. "Nuke2", and team names that
+        // happen to contain a map name aren't mistaken for the map.
+        const findMapInLog = (log, verbs) => {
+            const byLength = [...room.maps].sort((a, b) => b.name.length - a.name.length);
+            for (const m of byLength) {
+                if (verbs.some(v => log.includes(`${v} ${m.name}`))) return m;
             }
-        } else {
-            room.logs.pop();
-            let mapName = null;
-            for (const m of room.maps) { if (lastLog.includes(m.name)) { mapName = m.name; break; } }
-            if (mapName) {
-                const map = room.maps.find(m => m.name === mapName);
-                if (map) {
-                    if (lastLog.includes('[BAN]')) map.status = 'available';
-                    if (lastLog.includes('[PICK]')) { map.status = 'available'; map.pickedBy = null; room.playedMaps = room.playedMaps.filter(p => p !== mapName); }
-                    if (lastLog.includes('[DECIDER]')) { map.status = 'available'; map.side = null; room.playedMaps = room.playedMaps.filter(p => p !== mapName); }
-                    if (lastLog.includes('[SIDE]') || lastLog.includes('[AUTO-SIDE]')) { map.side = null; room.lastPickedMap = mapName; }
+            return null;
+        };
+
+        // 1) If the match is finished, undo the automatic decider first
+        if (room.finished) {
+            room.finished = false;
+            room.maps.forEach(m => {
+                if (m.status === 'decider') {
+                    m.status = 'available';
+                    if (m.side === 'Knife') m.side = null;
+                    room.playedMaps = room.playedMaps.filter(p => p !== m.name);
                 }
+            });
+            const last = room.logs[room.logs.length - 1];
+            if (last && last.startsWith('[DECIDER]')) {
+                // The knife decider is automatic and doesn't consume a step, so drop its
+                // log and continue to undo the team action that triggered it.
+                room.logs.pop();
             }
         }
+
+        const lastLog = room.logs[room.logs.length - 1];
+        if (!lastLog) { saveHistory(roomId); emitState(roomId); return; }
+        room.step--;
+
+        const combinedSide = lastLog.match(/^(.*) \((.*) chose (CT|T) side for (.+)\)$/);
+        if (combinedSide) {
+            // "[PICK] X picked Map (Y chose CT side for Map)" -> remove only the side part
+            const map = room.maps.find(m => m.name === combinedSide[4]);
+            if (map) map.side = null;
+            room.logs[room.logs.length - 1] = combinedSide[1];
+            room.lastPickedMap = combinedSide[4];
+        } else {
+            room.logs.pop();
+            if (lastLog.startsWith('[BAN]') || lastLog.startsWith('[AUTO-BAN]')) {
+                const map = findMapInLog(lastLog, ['banned']);
+                if (map) map.status = 'available';
+            } else if (lastLog.startsWith('[PICK]') || lastLog.startsWith('[AUTO-PICK]')) {
+                const map = findMapInLog(lastLog, ['picked']);
+                if (map) {
+                    map.status = 'available';
+                    map.pickedBy = null;
+                    map.side = null;
+                    room.playedMaps = room.playedMaps.filter(p => p !== map.name);
+                }
+                room.lastPickedMap = null;
+            } else if (lastLog.startsWith('[SIDE]') || lastLog.startsWith('[AUTO-SIDE]')) {
+                const map = findMapInLog(lastLog, ['side for', 'for']);
+                if (map) {
+                    map.side = null;
+                    // Only restore lastPickedMap if the side was for a picked map
+                    room.lastPickedMap = map.status === 'picked' ? map.name : null;
+                }
+            } else {
+                // Not an undoable action log (e.g. [READY]/[COIN]); put it back and restore step
+                room.logs.push(lastLog);
+                room.step++;
+            }
+        }
+
         if (room.useTimer && room.ready.A && room.ready.B && !room.finished) { startTurnTimer(roomId); }
         saveHistory(roomId);
-        const { keys, timerHandle, tempWebhookUrl: _twh, ...safe } = room;
-        io.to(roomId).emit('update_state', safe);
+        emitState(roomId);
     });
 
     // Cleanup on disconnect (prevents memory leaks)
